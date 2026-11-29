@@ -44,6 +44,24 @@ def test_case_insensitive():
     assert detect_ambiguity("SHOW ME THE BEST CUSTOMER").ambiguous
 
 
+def test_pinned_metric_is_not_ambiguous():
+    # REGRESSION: "Who are our top customers by revenue?" was flagged
+    # ambiguous even though the question already pins the metric down —
+    # the options it offered ("By total revenue", "By number of orders")
+    # asked the user something they had just answered.
+    assert not detect_ambiguity("Who are our top customers by revenue?").ambiguous
+    assert not detect_ambiguity(
+        "Show me last month's best customer by revenue."
+    ).ambiguous
+    assert not detect_ambiguity("What was our best month for revenue?").ambiguous
+    assert not detect_ambiguity(
+        "Who are the top 5 customers by number of orders?"
+    ).ambiguous
+    # And the un-pinned versions must still ask:
+    assert detect_ambiguity("Who are our top customers?").ambiguous
+    assert detect_ambiguity("Show me last month's best customer.").ambiguous
+
+
 def test_apply_choice_records_the_interpretation():
     refined = apply_choice("Show me last month's best customer.", "Most revenue")
     assert "Most revenue" in refined

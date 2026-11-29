@@ -104,6 +104,22 @@ AMBIGUOUS_PATTERNS: list[tuple[str, str, list[str]]] = [
 ]
 
 
+# Phrases that pin the metric down, so there is nothing left to ask.
+# "Who are our top customers by revenue?" already answers the question
+# the clarifier would ask — flagging it was a false positive.
+PINNED_METRIC_MARKERS: tuple[str, ...] = (
+    "by revenue",
+    "by total revenue",
+    "by number of orders",
+    "by orders",
+    "by total spending",
+    "by spending",
+    "for revenue",
+    "by repeat visits",
+    "by visits",
+)
+
+
 def detect_ambiguity(question: str) -> ClarificationNeeded:
     """Return a ClarificationNeeded for `question`.
 
@@ -111,6 +127,8 @@ def detect_ambiguity(question: str) -> ClarificationNeeded:
     Clear     -> ``ambiguous=False`` with empty options.
     """
     lowered = question.strip().lower()
+    if any(marker in lowered for marker in PINNED_METRIC_MARKERS):
+        return ClarificationNeeded(ambiguous=False)
     for pattern, missing_info, options in AMBIGUOUS_PATTERNS:
         if pattern in lowered:
             return ClarificationNeeded(
