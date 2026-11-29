@@ -1,0 +1,116 @@
+"""Ambiguity detection — the Clarification Engine.
+
+The idea (from the video): most Text-to-SQL projects fail on ambiguous
+questions. They guess one meaning and confidently return a wrong answer.
+A production system detects that the question is incomplete and asks the
+user back *before* building any SQL.
+
+This first version is deliberately rule-based, not LLM-based:
+
+- It is deterministic, so the eval harness can measure it exactly.
+- It is fast and free (no API call to decide "is this ambiguous?").
+- The rules cover the ambiguity patterns in our question set.
+
+A later version can add LLM classification on top (see docs/DECISIONS.md).
+The public contract is the Pydantic model `ClarificationNeeded`, so the
+detection method can change without changing the CLI or the eval harness.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class ClarificationNeeded(BaseModel):
+    """What is missing before SQL can be built."""
+
+    ambiguous: bool
+    missing_info: str = ""
+    options: list[str] = Field(default_factory=list)
+
+
+# (keyword pattern, what is missing, options offered to the user)
+# Order matters: the first matching pattern wins.
+AMBIGUOUS_PATTERNS: list[tuple[str, str, list[str]]] = [
+    (
+        "best customer",
+        "what 'best' means",
+        ["Most orders", "Most revenue", "Most repeat visits"],
+    ),
+    (
+        "top customer",
+        "what 'top' means",
+        ["By total revenue", "By number of orders"],
+    ),
+    (
+        "recent order",
+        "how recent the orders should be",
+        ["Last 7 days", "Last 30 days", "Last 10 orders"],
+    ),
+    (
+        "latest order",
+        "how recent the orders should be",
+        ["Last 7 days", "Last 30 days", "Last 10 orders"],
+    ),
+    (
+        "recent customer",
+        "how recent the signups should be",
+        [
+            "Signed up in the last 7 days",
+            "Signed up in the last 30 days",
+            "Latest 10 signups",
+        ],
+    ),
+    (
+        "biggest order",
+        "what 'biggest' means",
+        ["Highest total amount", "Most orders from one customer"],
+    ),
+    (
+        "popular",
+        "what 'popular' means",
+        ["Most orders", "Most revenue"],
+    ),
+    (
+        "best month",
+        "what 'best' means",
+        ["Highest revenue", "Most orders"],
+    ),
+    (
+        "total sales",
+        "which sales figure is wanted, and for which period",
+        ["Sum of completed order totals", "Sum of payments received"],
+    ),
+    (
+        "best",
+        "what 'best' means",
+        ["Most orders", "Most revenue", "Most repeat visits"],
+    ),
+]
+
+
+def detect_ambiguity(question: str) -> ClarificationNeeded:
+    """Return a ClarificationNeeded for `question`.
+
+    Ambiguous -> ``ambiguous=True`` with the options the user can pick from.
+    Clear     -> ``ambiguous=False`` with empty options.
+    """
+    lowered = question.strip().lower()
+    for pattern, missing_info, options in AMBIGUOUS_PATTERNS:
+        if pattern in lowered:
+            return ClarificationNeeded(
+                ambiguous=True, missing_info=missing_info, options=list(options)
+            )
+    return ClarificationNeeded(ambiguous=False)
+
+
+def apply_choice(question: str, choice: str) -> str:
+    """Fold the user's clarification choice back into the question.
+
+    Example: ("Show me last month's best customer.", "Most revenue")
+    -> "Show me last month's best customer. (Interpretation: Most revenue)"
+
+    The refined question is what gets sent to the LLM for SQL generation,
+    so the choice is recorded in plain text, not hidden in code.
+    """
+    return f"{question.strip()} (Interpretation: {choice.strip()})"
