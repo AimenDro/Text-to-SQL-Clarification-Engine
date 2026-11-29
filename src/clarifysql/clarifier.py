@@ -77,6 +77,29 @@ AMBIGUOUS_PATTERNS: list[tuple[str, str, list[str]]] = [
         ],
     ),
     (
+        "signed up recently",
+        "how recent the signups should be",
+        [
+            "Signed up in the last 7 days",
+            "Signed up in the last 30 days",
+            "Latest 10 signups",
+        ],
+    ),
+    (
+        "latest customer",
+        "how recent the signups should be",
+        [
+            "Signed up in the last 7 days",
+            "Signed up in the last 30 days",
+            "Latest 10 signups",
+        ],
+    ),
+    (
+        "placed recently",
+        "how recent the orders should be",
+        ["Last 7 days", "Last 30 days", "Last 10 orders"],
+    ),
+    (
         "biggest order",
         "what 'biggest' means",
         ["Highest total amount", "Most orders from one customer"],

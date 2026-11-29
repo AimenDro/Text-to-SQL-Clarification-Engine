@@ -76,6 +76,31 @@ def test_top_n_customers_is_ambiguous():
     ).ambiguous
 
 
+def test_relative_time_words_are_ambiguous():
+    # REGRESSION: "recently" and "latest" questions were treated as
+    # clear, but "recent" with no window is the same trap as the eval's
+    # "recent orders" question — last 7 days, last 30 days, or the
+    # latest 10? The patterns only covered the exact phrases "recent
+    # orders" / "recent customers" / "latest order".
+    result = detect_ambiguity("Which customers signed up recently?")
+    assert result.ambiguous
+    assert result.options == [
+        "Signed up in the last 7 days",
+        "Signed up in the last 30 days",
+        "Latest 10 signups",
+    ]
+    result = detect_ambiguity("Which orders were placed recently?")
+    assert result.ambiguous
+    assert result.options == ["Last 7 days", "Last 30 days", "Last 10 orders"]
+    result = detect_ambiguity("Show me the latest customers.")
+    assert result.ambiguous
+    assert result.options == [
+        "Signed up in the last 7 days",
+        "Signed up in the last 30 days",
+        "Latest 10 signups",
+    ]
+
+
 def test_apply_choice_records_the_interpretation():
     refined = apply_choice("Show me last month's best customer.", "Most revenue")
     assert "Most revenue" in refined
