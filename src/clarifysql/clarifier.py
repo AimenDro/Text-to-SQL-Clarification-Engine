@@ -129,6 +129,15 @@ def detect_ambiguity(question: str) -> ClarificationNeeded:
     lowered = question.strip().lower()
     if any(marker in lowered for marker in PINNED_METRIC_MARKERS):
         return ClarificationNeeded(ambiguous=False)
+    # "top 3 customers" / "top 10 customers": the "top customer" pattern
+    # below only matches the singular phrase, so a number in between
+    # used to slip through as clear.
+    if re.search(r"\btop\s+\d+\s+customers?\b", lowered):
+        return ClarificationNeeded(
+            ambiguous=True,
+            missing_info="what 'top' means",
+            options=["By total revenue", "By number of orders"],
+        )
     for pattern, missing_info, options in AMBIGUOUS_PATTERNS:
         if pattern in lowered:
             return ClarificationNeeded(

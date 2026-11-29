@@ -62,6 +62,20 @@ def test_pinned_metric_is_not_ambiguous():
     assert detect_ambiguity("Show me last month's best customer.").ambiguous
 
 
+def test_top_n_customers_is_ambiguous():
+    # REGRESSION: "Who are our top 3 customers?" was treated as clear,
+    # but "top" without a metric is exactly the ambiguity the engine
+    # exists for — by revenue or by number of orders? The "top customer"
+    # pattern only matched the singular phrase, never "top 3 customers".
+    result = detect_ambiguity("Who are our top 3 customers?")
+    assert result.ambiguous
+    assert result.options == ["By total revenue", "By number of orders"]
+    # ...unless the metric is pinned, as before:
+    assert not detect_ambiguity(
+        "Who are the top 3 customers by total spending?"
+    ).ambiguous
+
+
 def test_apply_choice_records_the_interpretation():
     refined = apply_choice("Show me last month's best customer.", "Most revenue")
     assert "Most revenue" in refined
