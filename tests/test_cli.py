@@ -44,6 +44,43 @@ def test_choice_picks_the_right_interpretation():
     assert revenue_plan != orders_plan != visits_plan
 
 
+def _completed_filter(plan) -> bool:
+    return any(
+        f.field == "status" and f.op == "=" and f.value == "completed"
+        for f in plan.filters
+    )
+
+
+def test_revenue_choices_count_completed_orders_only():
+    # REGRESSION: the CLI's "Most revenue" / "Most repeat visits" /
+    # "By total revenue" choice plans summed ALL October orders, while
+    # the project documents revenue as completed orders only
+    # (docs/DECISIONS.md; eval c03/c06/c09 all filter status =
+    # 'completed'). A big pending order would have changed the answer.
+    stub = cli.build_stub()
+    revenue_plan, _ = cli.resolve_plan(
+        stub, "Show me last month's best customer.", "Most revenue"
+    )
+    assert _completed_filter(revenue_plan)
+    visits_plan, _ = cli.resolve_plan(
+        stub, "Show me last month's best customer.", "Most repeat visits"
+    )
+    assert _completed_filter(visits_plan)
+    top_revenue_plan, _ = cli.resolve_plan(
+        stub, "Who are our top customers?", "By total revenue"
+    )
+    assert _completed_filter(top_revenue_plan)
+    popular_revenue_plan, _ = cli.resolve_plan(
+        stub, "Who is our most popular customer?", "Most revenue"
+    )
+    assert _completed_filter(popular_revenue_plan)
+    # "Most orders" counts every order placed, so it stays unfiltered:
+    orders_plan, _ = cli.resolve_plan(
+        stub, "Show me last month's best customer.", "Most orders"
+    )
+    assert not _completed_filter(orders_plan)
+
+
 def test_ask_dry_run_returns_zero(capsys):
     stub = cli.build_stub()
     code = cli.ask(

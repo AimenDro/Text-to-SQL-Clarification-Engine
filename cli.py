@@ -56,6 +56,9 @@ REFERENCE_DATE = "2026-11-30"
 LAST_MONTH = ("2026-10-01", "2026-10-31")
 
 OCT = {"field": "order_date", "op": "between", "value": list(LAST_MONTH)}
+# Revenue / spending / repeat visits count COMPLETED orders only
+# (see docs/DECISIONS.md). "Most orders" counts every order placed.
+COMPLETED = {"field": "status", "op": "=", "value": "completed"}
 JOIN_CUSTOMERS = ("customers", "orders.customer_id = customers.id")
 
 
@@ -83,13 +86,13 @@ CHOICE_PLANS: dict[tuple[str, str], QueryPlan] = {
         "id", "count", filters=[OCT]
     ),
     ("show me last month's best customer.", "most revenue"): _topn(
-        "total_amount", "sum", filters=[OCT]
+        "total_amount", "sum", filters=[OCT, COMPLETED]
     ),
     ("show me last month's best customer.", "most repeat visits"): _topn(
-        "order_date", "count", distinct=True, filters=[OCT]
+        "order_date", "count", distinct=True, filters=[OCT, COMPLETED]
     ),
     ("who are our top customers?", "by total revenue"): _topn(
-        "total_amount", "sum", limit=5
+        "total_amount", "sum", filters=[COMPLETED], limit=5
     ),
     ("who are our top customers?", "by number of orders"): _topn(
         "id", "count", limit=5
@@ -119,7 +122,7 @@ CHOICE_PLANS: dict[tuple[str, str], QueryPlan] = {
     ),
     ("who is our most popular customer?", "most orders"): _topn("id", "count"),
     ("who is our most popular customer?", "most revenue"): _topn(
-        "total_amount", "sum"
+        "total_amount", "sum", filters=[COMPLETED]
     ),
     ("what is our total sales?", "sum of completed order totals"): QueryPlan(
         table="orders", metric="sum", column="total_amount",
