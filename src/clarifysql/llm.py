@@ -40,8 +40,8 @@ payments.order_id -> orders.id.
 """
 
 _PLAN_KEYS = (
-    "table", "metric", "column", "agg", "filters", "group_by", "order_by",
-    "order_desc", "limit", "join", "join_on",
+    "table", "metric", "column", "agg", "distinct", "filters", "group_by",
+    "order_by", "order_desc", "limit", "join", "join_on",
 )
 
 
@@ -109,7 +109,8 @@ class GeminiClient:
             "table: customers | orders | payments. "
             "metric: count | sum | avg | max | min | list | top_n. "
             "column: the column to aggregate or list ('*' only for list). "
-            "agg: count | sum | avg | max | min — used only when metric is top_n. "
+            "agg: count | sum | avg | max | min - used only when metric is top_n. "
+            "distinct: true/false - COUNT(DISTINCT column), only with count. "
             "filters: list of {field, op, value}; op is one of "
             "=, !=, >, <, >=, <=, between, in, like. "
             "group_by / order_by: column names or null. "

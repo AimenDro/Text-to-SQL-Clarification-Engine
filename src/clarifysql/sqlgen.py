@@ -57,6 +57,9 @@ class QueryPlan(BaseModel):
     # Aggregation used only when metric == "top_n"
     # (e.g. top customers by SUM(total_amount) vs by COUNT(id)).
     agg: Literal["count", "sum", "avg", "max", "min"] = "sum"
+    # COUNT(DISTINCT column) — used for "most repeat visits"
+    # (distinct days a customer ordered). Only with count.
+    distinct: bool = False
     filters: list[Filter] = Field(default_factory=list)
     group_by: Optional[str] = None
     order_by: Optional[str] = None
@@ -93,6 +96,10 @@ def _validate_plan(plan: QueryPlan) -> None:
         raise ValueError("join and join_on must be given together")
     if plan.metric == "top_n" and not plan.group_by:
         raise ValueError("top_n queries need a group_by")
+    if plan.distinct and not (
+        plan.metric == "count" or (plan.metric == "top_n" and plan.agg == "count")
+    ):
+        raise ValueError("distinct only makes sense with count")
     if plan.metric in _AGG and plan.column == "*":
         raise ValueError(f"metric {plan.metric!r} needs a column, not '*'")
     _check_column(plan, plan.column, "column")
@@ -119,12 +126,18 @@ def build_sql(plan: QueryPlan) -> tuple[str, list]:
 
     if plan.metric in _AGG:
         func = _AGG[plan.metric]
-        select = f"{func}({plan.column}) AS value"
+        col = plan.column
+        if plan.distinct:
+            col = f"DISTINCT {col}"
+        select = f"{func}({col}) AS value"
         if plan.group_by:
             select = f"{plan.group_by}, {select}"
     elif plan.metric == "top_n":
         func = _AGG[plan.agg]
-        select = f"{plan.group_by}, {func}({plan.column}) AS value"
+        col = plan.column
+        if plan.distinct:
+            col = f"DISTINCT {col}"
+        select = f"{plan.group_by}, {func}({col}) AS value"
     else:  # list
         select = plan.column
 
