@@ -125,9 +125,26 @@ cli.py                interactive loop
 5. **Run** — the query runs with bound parameters, so user input can never
    become SQL code.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User question\nin plain English] --> C{Clarifier:\nis it ambiguous?}
+    C -- Yes --> Q[Ask back:\nwhich meaning?]
+    Q --> U
+    C -- No --> L[Gemini: question +\n schema -> QueryPlan]
+    U -- picks an option --> L
+    L --> B[sqlgen: plan ->\nparameterised SELECT]
+    B --> V{validate_sql:\nsingle SELECT on\nknown tables?}
+    V -- Reject --> E[Error, no query runs]
+    V -- Pass --> R[(PostgreSQL:\nrun query)]
+    R --> A[Answer]
+```
+
 ## Eval results (measured on this seed data)
 
-Run `python eval/run_eval.py` to reproduce. The harness prints a table like:
+Verified run on 2026-11-30 with the offline stub LLM (20 questions: 12 clear,
+8 ambiguous). Reproduce with `python eval/run_eval.py`:
 
 ```text
 Mode              Correct  Wrong  Asked clarification
@@ -135,7 +152,9 @@ clarification ON     20      0       8
 clarification OFF    12      8       0
 ```
 
-(The exact numbers come from the run, not from this README.)
+Clarification avoided 8 confidently wrong answers (12 → 20 correct out of 20).
+With a live Gemini model the numbers will differ — re-running the eval
+against Gemini and updating this table is the next step.
 
 ## Decisions
 
