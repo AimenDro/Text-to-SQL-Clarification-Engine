@@ -1,0 +1,251 @@
+"""Deterministic seed-data generator for db/seed.sql.
+
+Why a generator instead of hand-written INSERTs: the eval harness
+(`eval/questions.json`) needs *exact* expected answers, and the "best
+customer" question must be genuinely ambiguous. This script pins the
+October 2026 orders by hand so that:
+
+- most ORDERS in Oct 2026    -> Ayesha Khan   (5 orders, on 3 distinct days)
+- most REVENUE in Oct 2026   -> Bilal Ahmed   (PKR 122,000 from 2 orders)
+- most REPEAT VISITS in Oct   -> Fatima Malik  (4 distinct order days)
+
+...while the remaining ~62 orders are generated with a fixed seed (42),
+so every run produces the same file. After generating, the script prints
+a summary of the metrics the eval questions rely on — copy those numbers
+into eval/questions.json (they are also verified by tests/test_seed.py
+against SQLite, so a wrong number fails loudly instead of silently).
+
+Run:  python db/generate_seed.py  (writes db/seed.sql next to this file)
+"""
+
+import random
+from pathlib import Path
+
+RANDOM_SEED = 42
+
+CUSTOMERS = [
+    # (id, name, email, signup_date, city)
+    (1, "Ayesha Khan", "ayesha.khan@example.pk", "2026-10-02", "Lahore"),
+    (2, "Bilal Ahmed", "bilal.ahmed@example.pk", "2026-11-05", "Karachi"),
+    (3, "Fatima Malik", "fatima.malik@example.pk", "2026-03-14", "Islamabad"),
+    (4, "Hassan Raza", "hassan.raza@example.pk", "2026-10-11", "Lahore"),
+    (5, "Maryam Siddiqui", "maryam.s@example.pk", "2026-11-18", "Karachi"),
+    (6, "Usman Tariq", "usman.tariq@example.pk", "2026-06-02", "Rawalpindi"),
+    (7, "Zainab Ali", "zainab.ali@example.pk", "2026-10-05", "Faisalabad"),
+    (8, "Ahmed Hussain", "ahmed.hussain@example.pk", "2026-11-22", "Lahore"),
+    (9, "Sara Iqbal", "sara.iqbal@example.pk", "2026-02-09", "Multan"),
+    (10, "Omar Farooq", "omar.farooq@example.pk", "2026-10-19", "Karachi"),
+    (11, "Hina Shah", "hina.shah@example.pk", "2026-11-08", "Islamabad"),
+    (12, "Ali Raza", "ali.raza@example.pk", "2026-08-27", "Lahore"),
+    (13, "Nadia Khan", "nadia.khan@example.pk", "2026-10-24", "Peshawar"),
+    (14, "Imran Yousuf", "imran.yousuf@example.pk", "2026-05-30", "Karachi"),
+    (15, "Rabia Anwar", "rabia.anwar@example.pk", "2025-09-12", "Lahore"),
+    (16, "Danish Mehmood", "danish.m@example.pk", "2026-10-29", "Rawalpindi"),
+    (17, "Sana Javed", "sana.javed@example.pk", "2026-01-17", "Faisalabad"),
+    (18, "Faisal Nadeem", "faisal.nadeem@example.pk", "2025-12-03", "Multan"),
+    (19, "Amina Bibi", "amina.bibi@example.pk", "2026-07-21", "Karachi"),
+    (20, "Kamran Akhtar", "kamran.akhtar@example.pk", "2024-04-08", "Islamabad"),
+    (21, "Mahnoor Asif", "mahnoor.asif@example.pk", "2026-09-06", "Lahore"),
+    (22, "Iqra Naz", "iqra.naz@example.pk", "2025-06-15", "Rawalpindi"),
+    (23, "Fahad Sheikh", "fahad.sheikh@example.pk", "2024-11-25", "Karachi"),
+    (24, "Noor Fatima", "noor.fatima@example.pk", "2025-03-19", "Lahore"),
+    (25, "Saad Mirza", "saad.mirza@example.pk", "2023-08-30", "Islamabad"),
+]
+
+# October 2026 orders — pinned by hand (see module docstring).
+# (customer_id, order_date, total_amount, status)
+OCTOBER_ORDERS = [
+    (1, "2026-10-03", 2500, "completed"),
+    (1, "2026-10-03", 3200, "completed"),
+    (1, "2026-10-21", 1800, "completed"),
+    (1, "2026-10-21", 4100, "completed"),
+    (1, "2026-10-27", 2900, "pending"),
+    (2, "2026-10-05", 68000, "completed"),
+    (2, "2026-10-19", 54000, "completed"),
+    (3, "2026-10-02", 12000, "completed"),
+    (3, "2026-10-08", 9500, "completed"),
+    (3, "2026-10-14", 15000, "completed"),
+    (3, "2026-10-28", 8000, "completed"),
+    (4, "2026-10-11", 22000, "completed"),
+    (4, "2026-10-25", 9000, "cancelled"),
+    (5, "2026-10-06", 17500, "completed"),
+    (5, "2026-10-30", 6400, "completed"),
+    (6, "2026-10-16", 31000, "completed"),
+    (7, "2026-10-09", 27500, "completed"),
+    (8, "2026-10-22", 19800, "completed"),
+]
+
+# Dates for the remaining (random) orders. October 2026 is deliberately
+# excluded so the pinned orders above stay the only October data.
+OTHER_ORDER_DATES = (
+    [f"2026-11-{d:02d}" for d in (2, 4, 7, 10, 13, 16, 20, 24, 27, 29)]
+    + [f"2026-09-{d:02d}" for d in (3, 8, 12, 19, 25, 30)]
+    + [f"2026-08-{d:02d}" for d in (5, 14, 22)]
+    + [f"2026-07-{d:02d}" for d in (4, 11, 18, 26)]
+    + [f"2026-06-{d:02d}" for d in (6, 15, 23)]
+    + [f"2026-05-{d:02d}" for d in (7, 16, 24)]
+    + [f"2026-04-{d:02d}" for d in (9, 20)]
+    + [f"2026-03-{d:02d}" for d in (5, 17)]
+    + [f"2026-02-{d:02d}" for d in (8, 21)]
+    + [f"2026-01-{d:02d}" for d in (12, 26)]
+    + ["2025-12-10", "2025-11-05", "2025-10-14", "2025-09-20", "2025-08-11"]
+)
+
+PAYMENT_METHODS = ["JazzCash", "Easypaisa", "COD", "Bank Transfer", "Debit Card"]
+
+
+def _sql_str(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def generate() -> tuple[list[str], dict]:
+    rng = random.Random(RANDOM_SEED)
+    lines: list[str] = [
+        "-- Text-to-SQL with a Clarification Engine — seed data",
+        "-- Generated by db/generate_seed.py (seed = 42). Do not edit by hand;",
+        "-- change the generator and re-run:  python db/generate_seed.py",
+        "-- 25 customers, 80 orders, 80 payments. Amounts in PKR.",
+        "",
+    ]
+
+    for cid, name, email, signup, city in CUSTOMERS:
+        lines.append(
+            f"INSERT INTO customers (id, name, email, signup_date, city) "
+            f"VALUES ({cid}, {_sql_str(name)}, {_sql_str(email)}, "
+            f"{_sql_str(signup)}, {_sql_str(city)});"
+        )
+    lines.append("")
+
+    # Orders: pinned October ones first, then 62 generated ones.
+    orders: list[tuple[int, str, int, str]] = list(OCTOBER_ORDERS)
+    while len(orders) < 80:
+        orders.append(
+            (
+                rng.randint(1, 25),
+                rng.choice(OTHER_ORDER_DATES),
+                rng.randrange(1200, 60001, 100),
+                rng.choices(
+                    ["completed", "pending", "cancelled"],
+                    weights=[80, 14, 6],
+                )[0],
+            )
+        )
+    # The highest single order must stay Bilal's PKR 68,000 October order.
+    assert max(o[2] for o in orders) == 68000, "random order beat the pinned max"
+
+    for i, (cid, date, total, status) in enumerate(orders, start=1):
+        lines.append(
+            f"INSERT INTO orders (id, customer_id, order_date, total_amount, status) "
+            f"VALUES ({i}, {cid}, {_sql_str(date)}, {total}, {_sql_str(status)});"
+        )
+    lines.append("")
+
+    # Payments: one per completed order (amount = order total), plus an
+    # advance payment on some pending orders, to reach exactly 80 payments.
+    payments: list[tuple[int, int, str, str]] = []
+    for i, (cid, date, total, status) in enumerate(orders, start=1):
+        if status == "completed":
+            payments.append((i, total, rng.choice(PAYMENT_METHODS), f"{date} 14:32:00"))
+    pending_ids = [
+        i for i, (_, _, _, status) in enumerate(orders, start=1) if status == "pending"
+    ]
+    rng.shuffle(pending_ids)
+    for oid in pending_ids[: 80 - len(payments)]:
+        _, date, total, _ = orders[oid - 1]
+        payments.append((oid, total // 2, rng.choice(PAYMENT_METHODS), f"{date} 10:05:00"))
+    # Still short? Add a second (installment) payment on some completed
+    # orders OUTSIDE October, so the October metrics stay one-payment-per-order.
+    if len(payments) < 80:
+        non_oct_completed = [
+            i
+            for i, (_, date, _, status) in enumerate(orders, start=1)
+            if status == "completed" and not date.startswith("2026-10")
+        ]
+        rng.shuffle(non_oct_completed)
+        for oid in non_oct_completed:
+            if len(payments) >= 80:
+                break
+            _, date, total, _ = orders[oid - 1]
+            payments.append(
+                (oid, total // 2, rng.choice(PAYMENT_METHODS), f"{date} 18:20:00")
+            )
+    assert len(payments) == 80, f"expected 80 payments, got {len(payments)}"
+
+    for i, (oid, amount, method, paid_at) in enumerate(payments, start=1):
+        lines.append(
+            f"INSERT INTO payments (id, order_id, amount, method, paid_at) "
+            f"VALUES ({i}, {oid}, {amount}, {_sql_str(method)}, {_sql_str(paid_at)});"
+        )
+    lines.append("")
+
+    # --- Metrics the eval questions rely on (verified by tests/test_seed.py) ---
+    oct_orders = [o for o in orders if o[1].startswith("2026-10")]
+    oct_completed = [o for o in oct_orders if o[3] == "completed"]
+    by_customer_all: dict[int, list] = {}
+    for o in oct_orders:
+        by_customer_all.setdefault(o[0], []).append(o)
+    by_customer: dict[int, list] = {}
+    for o in oct_completed:
+        by_customer.setdefault(o[0], []).append(o)
+    # "Most orders" counts every order placed; revenue counts completed only.
+    most_orders = max(by_customer_all.items(), key=lambda kv: len(kv[1]))
+    most_revenue = max(
+        by_customer.items(), key=lambda kv: sum(o[2] for o in kv[1])
+    )
+    most_days = max(
+        by_customer.items(), key=lambda kv: len({o[1] for o in kv[1]})
+    )
+    assert most_orders[0] == 1, "most-orders winner must be Ayesha (id 1)"
+    assert most_revenue[0] == 2, "most-revenue winner must be Bilal (id 2)"
+    assert most_days[0] == 3, "most-days winner must be Fatima (id 3)"
+
+    name = {c[0]: c[1] for c in CUSTOMERS}
+    top5 = sorted(
+        ((cid, sum(o[2] for o in os_)) for cid, os_ in
+         ((cid, [o for o in orders if o[0] == cid and o[3] == "completed"])
+          for cid in range(1, 26))),
+        key=lambda kv: kv[1], reverse=True,
+    )[:5]
+    summary = {
+        "customers": len(CUSTOMERS),
+        "orders": len(orders),
+        "payments": len(payments),
+        "new_customers_last_month_oct_2026": sum(
+            1 for c in CUSTOMERS if c[3].startswith("2026-10")
+        ),
+        "customers_from_lahore": sum(1 for c in CUSTOMERS if c[4] == "Lahore"),
+        "customers_signed_up_2025": sum(1 for c in CUSTOMERS if c[3].startswith("2025")),
+        "orders_last_month_oct_2026": len(oct_orders),
+        "completed_orders_last_month": len(oct_completed),
+        "revenue_last_month_completed": sum(o[2] for o in oct_completed),
+        "pending_orders_total": sum(1 for o in orders if o[3] == "pending"),
+        "average_order_value_all": round(sum(o[2] for o in orders) / len(orders), 2),
+        "jazzcash_payments": sum(1 for p in payments if p[2] == "JazzCash"),
+        "payments_total_last_month": sum(
+            p[1] for p in payments if p[3].startswith("2026-10")
+        ),
+        "highest_single_order": max(o[2] for o in orders),
+        "best_by_orders": (name[most_orders[0]], len(most_orders[1])),
+        "best_by_orders_completed_only": (
+            name[max(by_customer.items(), key=lambda kv: len(kv[1]))[0]],
+            len(max(by_customer.items(), key=lambda kv: len(kv[1]))[1]),
+        ),
+        "best_by_revenue": (name[most_revenue[0]], sum(o[2] for o in most_revenue[1])),
+        "best_by_days": (name[most_days[0]], len({o[1] for o in most_days[1]})),
+        "top5_by_spending": [(name[cid], total) for cid, total in top5],
+        "karachi_revenue_completed": sum(
+            o[2] for o in orders
+            if o[3] == "completed"
+            and dict((c[0], c[4]) for c in CUSTOMERS)[o[0]] == "Karachi"
+        ),
+    }
+    return lines, summary
+
+
+if __name__ == "__main__":
+    here = Path(__file__).resolve().parent
+    out_lines, summary = generate()
+    (here / "seed.sql").write_text("\n".join(out_lines), encoding="utf-8")
+    print("Wrote db/seed.sql")
+    for key, value in summary.items():
+        print(f"{key}: {value}")
