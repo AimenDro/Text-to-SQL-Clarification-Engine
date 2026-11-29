@@ -49,3 +49,19 @@ def test_gemini_client_refuses_without_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY is not set"):
         GeminiClient()
+
+
+def test_gemini_empty_response_is_a_value_error(monkeypatch):
+    # REGRESSION: when Gemini returns no text at all (blocked / empty
+    # response), plan() raised a raw TypeError from json.loads(None)
+    # instead of the ValueError every other bad reply gets.
+    from unittest.mock import MagicMock
+
+    client = GeminiClient(api_key="dummy-key")
+    fake_response = MagicMock()
+    fake_response.text = None
+    client._client.models.generate_content = MagicMock(
+        return_value=fake_response
+    )
+    with pytest.raises(ValueError, match="empty response"):
+        client.plan("How many customers are from Lahore?")

@@ -135,7 +135,9 @@ class GeminiClient:
             config=types.GenerateContentConfig(response_mime_type="application/json"),
         )
         try:
-            data = json.loads(response.text)
+            data = json.loads(response.text) if response.text else None
         except (ValueError, AttributeError) as exc:
             raise ValueError(f"LLM did not return JSON: {response.text!r}") from exc
+        if data is None:
+            raise ValueError("LLM returned an empty response")
         return QueryPlan.model_validate(data)
