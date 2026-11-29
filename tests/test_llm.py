@@ -25,6 +25,26 @@ def test_stub_raises_for_unknown_question():
         stub.plan("Something nobody prepared for")
 
 
+def test_stub_normalises_punctuation_and_whitespace():
+    # REGRESSION: "Show me last month's best customer" (no trailing period)
+    # raised a raw KeyError instead of answering. Punctuation, case and
+    # extra whitespace must not matter for the offline lookup.
+    stub = FakeLLMClient({"Show me last month's best customer.": _plan()})
+    assert stub.plan("Show me last month's best customer") == _plan()
+    assert stub.plan("  SHOW   ME last month's best customer!  ") == _plan()
+    assert stub.plan("Show me last month's best customer?") == _plan()
+
+
+def test_stub_known_questions_lists_originals():
+    stub = FakeLLMClient(
+        {"How many customers?": _plan(), "Who are our top customers?": _plan()}
+    )
+    assert stub.known_questions() == [
+        "How many customers?",
+        "Who are our top customers?",
+    ]
+
+
 def test_gemini_client_refuses_without_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY is not set"):

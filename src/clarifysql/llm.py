@@ -24,7 +24,7 @@ import json
 import os
 from typing import Protocol, Union
 
-from .clarifier import ClarificationNeeded
+from .clarifier import ClarificationNeeded, normalise_question
 from .sqlgen import QueryPlan
 
 SCHEMA_TEXT = """
@@ -61,10 +61,19 @@ class FakeLLMClient:
     def __init__(
         self, answers: dict[str, Union[QueryPlan, ClarificationNeeded]]
     ) -> None:
-        self._answers = {k.strip().lower(): v for k, v in answers.items()}
+        # Keys are normalised (see clarifier.normalise_question) so
+        # punctuation, case and extra whitespace do not matter.
+        self._answers = {normalise_question(k): v for k, v in answers.items()}
+        self._originals = {
+            normalise_question(k): k.strip() for k in answers
+        }
+
+    def known_questions(self) -> list[str]:
+        """The questions this stub can answer, in their original form."""
+        return sorted(self._originals.values())
 
     def plan(self, question: str) -> Union[QueryPlan, ClarificationNeeded]:
-        key = question.strip().lower()
+        key = normalise_question(question)
         if key not in self._answers:
             raise KeyError(f"No stub answer for question: {question!r}")
         return self._answers[key]

@@ -18,7 +18,22 @@ detection method can change without changing the CLI or the eval harness.
 
 from __future__ import annotations
 
+import re
+
 from pydantic import BaseModel, Field
+
+
+def normalise_question(question: str) -> str:
+    """Canonical form for question lookups.
+
+    Lowercase, collapse runs of whitespace, and strip trailing
+    punctuation. "Show me last month's best customer" and
+    "Show me last month's best customer." are the same question —
+    a human typing at a prompt does not reliably end with a period,
+    and the offline stub must not crash on the difference.
+    """
+    collapsed = re.sub(r"\s+", " ", question.strip().lower())
+    return collapsed.strip(" .!?").strip()
 
 
 class ClarificationNeeded(BaseModel):

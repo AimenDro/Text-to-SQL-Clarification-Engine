@@ -49,6 +49,7 @@ from clarifysql import (  # noqa: E402
     apply_choice,
     build_and_validate,
     detect_ambiguity,
+    normalise_question,
 )
 
 REFERENCE_DATE = "2026-11-30"
@@ -196,12 +197,38 @@ def resolve_plan(llm, question: str, choice: str | None):
     if choice is None:
         return None, check
     if isinstance(llm, FakeLLMClient):
-        plan = CHOICE_PLANS.get((question.strip().lower(), choice.strip().lower()))
+        plan = _CHOICE_PLANS.get(
+            (normalise_question(question), choice.strip().lower())
+        )
         if plan is None:
             plan = llm.plan(question)  # fall back to the stub's first guess
             print("note: no stub plan for that choice — using the default guess.")
         return plan, check
     return llm.plan(apply_choice(question, choice)), check
+
+
+# CHOICE_PLANS keyed by normalised question, so "--question ...customer"
+# (no period) finds the same plan as "...customer." (with period).
+_CHOICE_PLANS: dict[tuple[str, str], QueryPlan] = {
+    (normalise_question(q), c.strip().lower()): p
+    for (q, c), p in CHOICE_PLANS.items()
+}
+
+
+def _print_unknown_question(llm, question: str) -> None:
+    """Help for a question the offline stub cannot answer.
+
+    A raw KeyError traceback is not an answer. Tell the user what went
+    wrong and what they can ask instead.
+    """
+    print(f"\nI don't know that question offline: {question!r}")
+    if isinstance(llm, FakeLLMClient):
+        print("The offline stub only knows these questions:")
+        for known in llm.known_questions():
+            print(f"  - {known}")
+        print("Try one of those, or set GEMINI_API_KEY in .env to ask anything.")
+    else:
+        print("Try rephrasing the question.")
 
 
 def run_sql(database_url: str, sql: str, params: list):
@@ -228,7 +255,11 @@ def run_sql(database_url: str, sql: str, params: list):
 
 
 def ask(llm, database_url: str | None, question: str, choice: str | None) -> int:
-    plan, check = resolve_plan(llm, question, choice)
+    try:
+        plan, check = resolve_plan(llm, question, choice)
+    except KeyError:
+        _print_unknown_question(llm, question)
+        return 1
     if plan is None and check is not None:
         print(f"\nThat question is ambiguous — {check.missing_info}.")
         print("What do you mean?")
@@ -283,12 +314,20 @@ def main() -> int:
         if question.lower() in {"exit", "quit"}:
             print("Bye!")
             return 0
-        plan, check = resolve_plan(llm, question, None)
+        try:
+            plan, check = resolve_plan(llm, question, None)
+        except KeyError:
+            _print_unknown_question(llm, question)
+            continue
         if plan is None and check is not None:
             print(f"\nThat question is ambiguous — {check.missing_info}.")
             print("What do you mean?")
             choice = pick_option(check.options)
-            plan, _ = resolve_plan(llm, question, choice)
+            try:
+                plan, _ = resolve_plan(llm, question, choice)
+            except KeyError:
+                _print_unknown_question(llm, question)
+                continue
         if plan is None:
             print("Sorry, I could not build a plan for that question.")
             continue

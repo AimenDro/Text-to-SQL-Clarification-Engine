@@ -71,3 +71,42 @@ def test_build_stub_covers_every_eval_question():
     assert isinstance(stub, FakeLLMClient)
     for q in questions:
         assert stub.plan(q["question"]) is not None
+
+
+def test_ambiguous_question_without_period_resolves():
+    # REGRESSION: the same question without its trailing period raised a
+    # raw KeyError from the stub (CHOICE_PLANS keys all end with ".").
+    stub = cli.build_stub()
+    plan, _ = cli.resolve_plan(
+        stub, "Show me last month's best customer", "Most revenue"
+    )
+    assert plan.column == "total_amount" and plan.agg == "sum"
+
+
+def test_ask_unknown_question_prints_help_not_traceback(capsys):
+    # REGRESSION: an offline question outside the eval set crashed the CLI
+    # with a raw KeyError traceback. It must print help instead.
+    stub = cli.build_stub()
+    code = cli.ask(stub, None, "How many penguins live here?", None)
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "Traceback" not in out
+    assert "How many new customers signed up last month?" in out
+
+
+def test_main_loop_unknown_question_does_not_crash(monkeypatch, capsys):
+    # Type an unknown question at the interactive prompt, then EOF to quit.
+    answers = iter(["How many penguins live here?"])
+
+    def fake_input(prompt=""):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise EOFError
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    monkeypatch.setattr("sys.argv", ["cli.py", "--dry-run"])
+    assert cli.main() == 0
+    out = capsys.readouterr().out
+    assert "Traceback" not in out
+    assert "How many new customers signed up last month?" in out
