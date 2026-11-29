@@ -131,6 +131,26 @@ def test_ask_unknown_question_prints_help_not_traceback(capsys):
     assert "How many new customers signed up last month?" in out
 
 
+def test_ask_handles_clarification_needed_plan(capsys):
+    # REGRESSION: the interactive loop handles a ClarificationNeeded
+    # plan from the LLM ("Sorry, I could not build a plan"), but the
+    # one-shot ask() path did not — build_and_validate raised
+    # AttributeError ("'ClarificationNeeded' object has no attribute
+    # 'join'") and the CLI crashed with a traceback.
+    from clarifysql import ClarificationNeeded
+
+    stub = FakeLLMClient({
+        "how many customers are from lahore?": ClarificationNeeded(
+            ambiguous=True, missing_info="x", options=["a"]
+        )
+    })
+    code = cli.ask(stub, None, "How many customers are from Lahore?", None)
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "Traceback" not in out
+    assert "could not build a plan" in out
+
+
 def test_main_loop_unknown_question_does_not_crash(monkeypatch, capsys):
     # Type an unknown question at the interactive prompt, then EOF to quit.
     answers = iter(["How many penguins live here?"])

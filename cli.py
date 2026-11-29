@@ -271,6 +271,12 @@ def ask(llm, database_url: str | None, question: str, choice: str | None) -> int
         print("Run again with --choice \"<option>\" to answer it.")
         return 2
     assert plan is not None
+    if isinstance(plan, ClarificationNeeded):
+        # The LLM answered with "I need clarification" instead of a plan
+        # (the interactive loop already handles this; one-shot ask() did
+        # not and crashed in build_and_validate).
+        print("Sorry, I could not build a plan for that question.")
+        return 1
     try:
         sql, params = build_and_validate(plan)
     except ValueError as exc:
