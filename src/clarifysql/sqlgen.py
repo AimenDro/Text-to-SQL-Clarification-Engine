@@ -140,6 +140,8 @@ def _validate_plan(plan: QueryPlan) -> None:
             raise ValueError("'between' needs exactly two values")
         if f.op == "in" and not isinstance(f.value, list):
             raise ValueError("'in' needs a list of values")
+        if f.op == "in" and len(f.value) == 0:
+            raise ValueError("'in' needs at least one value (IN () is invalid SQL)")
     if plan.group_by:
         _check_column(plan, plan.group_by, "group_by")
     if plan.order_by:

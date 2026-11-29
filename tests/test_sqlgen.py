@@ -133,6 +133,18 @@ def test_build_and_validate_runs_the_gate():
     assert validate_sql(sql)
 
 
+def test_empty_in_list_is_rejected():
+    # REGRESSION: an "in" filter with an empty list built
+    # "WHERE city IN ()", which validate_sql() accepted — but that SQL
+    # is a syntax error on PostgreSQL, the project's target database.
+    # It must fail at plan validation, not at execution time.
+    with pytest.raises(ValueError):
+        build_sql(QueryPlan(
+            table="customers", metric="count", column="id",
+            filters=[{"field": "city", "op": "in", "value": []}],
+        ))
+
+
 def test_join_on_must_be_a_simple_cross_table_equality():
     # REGRESSION: join_on was interpolated into the SQL unchecked, so a
     # plan could smuggle in "OR 1=1" — build_sql built it and validate_sql
