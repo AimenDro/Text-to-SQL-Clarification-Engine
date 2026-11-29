@@ -101,6 +101,21 @@ def test_relative_time_words_are_ambiguous():
     ]
 
 
+def test_best_selling_gets_neutral_options():
+    # REGRESSION: "What is the best-selling payment method?" fell
+    # through to the generic "best" pattern and was offered
+    # "Most repeat visits" — an option that makes no sense for a
+    # payment method (or anything that is not a customer). The
+    # hyphenated "best-selling" now gets entity-neutral options.
+    result = detect_ambiguity("What is the best-selling payment method?")
+    assert result.ambiguous
+    assert "Most repeat visits" not in result.options
+    assert result.options == ["Most orders", "Most revenue"]
+    result = detect_ambiguity("Who is our best-selling customer?")
+    assert result.ambiguous
+    assert result.options == ["Most orders", "Most revenue"]
+
+
 def test_apply_choice_records_the_interpretation():
     refined = apply_choice("Show me last month's best customer.", "Most revenue")
     assert "Most revenue" in refined

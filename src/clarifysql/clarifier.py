@@ -120,6 +120,11 @@ AMBIGUOUS_PATTERNS: list[tuple[str, str, list[str]]] = [
         ["Sum of completed order totals", "Sum of payments received"],
     ),
     (
+        "best-selling",
+        "what 'best-selling' means",
+        ["Most orders", "Most revenue"],
+    ),
+    (
         "best",
         "what 'best' means",
         ["Most orders", "Most revenue", "Most repeat visits"],
