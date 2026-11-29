@@ -89,11 +89,40 @@ def _check_column(plan: QueryPlan, name: str, what: str) -> None:
             raise ValueError(f"Unknown {what} {part!r} for table {plan.table!r}")
 
 
+def _validate_join_on(plan: QueryPlan) -> None:
+    """join_on must be exactly one cross-table equality.
+
+    It used to be interpolated into the SQL unchecked, so a plan could
+    smuggle in "OR 1=1" (or worse) past both the builder and the gate.
+    Only "table.column = table.column" across the two joined tables
+    is allowed, with known columns on both sides.
+    """
+    if plan.join_on is None:
+        return
+    match = re.fullmatch(
+        r"\s*([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"
+        r"([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*",
+        plan.join_on,
+    )
+    if not match:
+        raise ValueError(f"join_on must be 'table.column = table.column': {plan.join_on!r}")
+    left_table, left_col, right_table, right_col = match.groups()
+    tables = {plan.table, plan.join}
+    if {left_table, right_table} != tables:
+        raise ValueError(
+            f"join_on must connect {plan.table!r} and {plan.join!r}: {plan.join_on!r}"
+        )
+    for table, col in ((left_table, left_col), (right_table, right_col)):
+        if col not in TABLE_COLUMNS[table]:
+            raise ValueError(f"Unknown column {table}.{col} in join_on")
+
+
 def _validate_plan(plan: QueryPlan) -> None:
     if plan.join is not None and plan.join not in ALLOWED_TABLES:
         raise ValueError(f"Unknown join table {plan.join!r}")
     if (plan.join is None) != (plan.join_on is None):
         raise ValueError("join and join_on must be given together")
+    _validate_join_on(plan)
     if plan.metric == "top_n" and not plan.group_by:
         raise ValueError("top_n queries need a group_by")
     if plan.distinct and not (

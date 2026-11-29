@@ -131,3 +131,38 @@ def test_build_and_validate_runs_the_gate():
         QueryPlan(table="customers", metric="count", column="id")
     )
     assert validate_sql(sql)
+
+
+def test_join_on_must_be_a_simple_cross_table_equality():
+    # REGRESSION: join_on was interpolated into the SQL unchecked, so a
+    # plan could smuggle in "OR 1=1" — build_sql built it and validate_sql
+    # passed it, even though the project promises no user word ever
+    # becomes SQL code. Only "table.col = table.col" across two tables
+    # is allowed now.
+    with pytest.raises(ValueError):
+        build_sql(QueryPlan(
+            table="orders", metric="count", column="id",
+            join="customers",
+            join_on="orders.customer_id = customers.id OR 1=1",
+        ))
+    with pytest.raises(ValueError):
+        build_sql(QueryPlan(
+            table="orders", metric="count", column="id",
+            join="customers",
+            join_on="orders.customer_id = customers.id; SELECT 1",
+        ))
+    with pytest.raises(ValueError):
+        build_sql(QueryPlan(
+            table="orders", metric="count", column="id",
+            join="customers",
+            join_on="orders.customer_id = orders.id",
+        ))
+
+
+def test_join_on_reversed_equality_is_allowed():
+    sql, _ = build_sql(QueryPlan(
+        table="orders", metric="count", column="id",
+        join="customers",
+        join_on="customers.id = orders.customer_id",
+    ))
+    assert "JOIN customers ON customers.id = orders.customer_id" in sql
