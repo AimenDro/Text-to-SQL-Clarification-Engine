@@ -178,3 +178,49 @@ def test_join_on_reversed_equality_is_allowed():
         join_on="customers.id = orders.customer_id",
     ))
     assert "JOIN customers ON customers.id = orders.customer_id" in sql
+
+
+def test_top_n_orders_by_value_even_with_order_by_column():
+    # REGRESSION: a live Gemini plan had order_by="total_amount" for a
+    # top_n query. ORDER BY a bare non-grouped column is invalid in
+    # PostgreSQL (SQLite silently accepts it, so the eval never caught
+    # it). top_n always ranks by the aggregated "value" alias.
+    sql, _ = build_sql(
+        QueryPlan(
+            table="orders", metric="top_n", column="total_amount",
+            agg="sum", group_by="customers.name", join="customers",
+            join_on="orders.customer_id = customers.id",
+            order_by="total_amount", limit=1,
+        )
+    )
+    assert sql.endswith("ORDER BY value DESC LIMIT 1")
+
+
+def test_sum_over_text_column_rejected():
+    # REGRESSION: a live Gemini plan summed the customer name for
+    # "best customer by revenue" — PostgreSQL: "function sum(text)
+    # does not exist". The builder must reject it, not the database.
+    with pytest.raises(ValueError, match="cannot sum text column"):
+        build_sql(
+            QueryPlan(
+                table="customers", metric="top_n", column="name",
+                agg="sum", group_by="customers.name", join="orders",
+                join_on="orders.customer_id = customers.id", limit=1,
+            )
+        )
+
+
+def test_agg_may_be_null_except_for_top_n():
+    # REGRESSION: Gemini returns agg: null for plain count questions
+    # and Pydantic rejected it. Null is fine unless metric is top_n.
+    plan = QueryPlan(table="customers", metric="count", column="id")
+    assert plan.agg is None
+    sql, _ = build_sql(plan)
+    assert sql == "SELECT COUNT(id) AS value FROM customers"
+    with pytest.raises(ValueError, match="top_n queries need an agg"):
+        build_sql(
+            QueryPlan(
+                table="orders", metric="top_n", column="total_amount",
+                group_by="customers.name",
+            )
+        )

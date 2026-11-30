@@ -90,3 +90,41 @@ def test_gemini_api_error_becomes_clean_llm_error():
     assert "503" in str(excinfo.value)
     assert "gemini-3.6-flash" in str(excinfo.value)
     assert "Traceback" not in str(excinfo.value)
+
+
+def test_gemini_null_agg_is_accepted():
+    # REGRESSION: for "How many new customers signed up last month?"
+    # Gemini returned agg: null and plan() crashed with a raw
+    # ValidationError traceback. agg is now nullable, so the plan is
+    # accepted.
+    from unittest.mock import MagicMock
+
+    client = GeminiClient(api_key="dummy-key")
+    fake_response = MagicMock()
+    fake_response.text = (
+        '{"table": "customers", "metric": "count", "column": "id", '
+        '"agg": null, "filters": [{"field": "signup_date", "op": "between", '
+        '"value": ["2026-10-01", "2026-10-31"]}]}'
+    )
+    client._client.models.generate_content = MagicMock(
+        return_value=fake_response
+    )
+    plan = client.plan("How many new customers signed up last month?")
+    assert plan.metric == "count" and plan.agg is None
+
+
+def test_gemini_invalid_plan_is_a_value_error():
+    # A plan that is still invalid after parsing (here: an unknown
+    # metric) must raise ValueError, not a raw ValidationError.
+    from unittest.mock import MagicMock
+
+    client = GeminiClient(api_key="dummy-key")
+    fake_response = MagicMock()
+    fake_response.text = (
+        '{"table": "customers", "metric": "median", "column": "id"}'
+    )
+    client._client.models.generate_content = MagicMock(
+        return_value=fake_response
+    )
+    with pytest.raises(ValueError, match="invalid plan"):
+        client.plan("How many customers are from Lahore?")

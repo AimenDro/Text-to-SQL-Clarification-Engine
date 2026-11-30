@@ -207,3 +207,44 @@ def test_get_llm_name_includes_model(monkeypatch):
     monkeypatch.delenv("GEMINI_MODEL")
     _, name = cli.get_llm()
     assert name == "Gemini (gemini-3.8-flash)"
+
+
+def test_ask_invalid_plan_prints_message_not_traceback(capsys):
+    # REGRESSION: a plan that fails validation crashed ask() with a
+    # raw traceback. It must print one clean line and return 1.
+    class BrokenLLM(FakeLLMClient):
+        def plan(self, question):
+            raise ValueError("LLM returned an invalid plan: agg is null")
+
+    code = cli.ask(
+        BrokenLLM({}), None, "How many customers are from Lahore?", None
+    )
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "Traceback" not in out
+    assert "Could not build a plan" in out
+
+
+def test_main_loop_invalid_plan_keeps_going(monkeypatch, capsys):
+    # The interactive loop must survive a bad plan and ask the next
+    # question instead of dying on a traceback.
+    class BrokenLLM(FakeLLMClient):
+        def plan(self, question):
+            raise ValueError("LLM returned an invalid plan: agg is null")
+
+    answers = iter(["How many customers are from Lahore?"])
+
+    def fake_input(prompt=""):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise EOFError
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    monkeypatch.setattr("sys.argv", ["cli.py", "--dry-run"])
+    monkeypatch.setattr(cli, "get_llm", lambda: (BrokenLLM({}), "stub (offline)"))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert cli.main() == 0
+    out = capsys.readouterr().out
+    assert "Traceback" not in out
+    assert "Could not build a plan" in out
