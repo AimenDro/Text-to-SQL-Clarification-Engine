@@ -30,6 +30,11 @@ TABLE_COLUMNS: dict[str, set[str]] = {
 
 _AGG = {"count": "COUNT", "sum": "SUM", "avg": "AVG", "max": "MAX", "min": "MIN"}
 
+# Columns SUM/AVG make sense on: ids and money amounts only. A plan
+# that sums a text column (e.g. SUM(name)) is a model mistake — it
+# builds fine but PostgreSQL rejects it, so catch it here instead.
+_NUMERIC_COLUMNS = {"id", "customer_id", "order_id", "total_amount", "amount"}
+
 # Words that must never appear in a generated statement. The list is
 # deliberately broad: a read-only question-answering tool has no business
 # with any of these.
@@ -56,7 +61,9 @@ class QueryPlan(BaseModel):
     column: str = "*"
     # Aggregation used only when metric == "top_n"
     # (e.g. top customers by SUM(total_amount) vs by COUNT(id)).
-    agg: Literal["count", "sum", "avg", "max", "min"] = "sum"
+    # Null otherwise — Gemini returns agg: null for plain count/list
+    # questions, and Pydantic used to reject that with a ValidationError.
+    agg: Optional[Literal["count", "sum", "avg", "max", "min"]] = None
     # COUNT(DISTINCT column) — used for "most repeat visits"
     # (distinct days a customer ordered). Only with count.
     distinct: bool = False
@@ -125,12 +132,25 @@ def _validate_plan(plan: QueryPlan) -> None:
     _validate_join_on(plan)
     if plan.metric == "top_n" and not plan.group_by:
         raise ValueError("top_n queries need a group_by")
+    if plan.metric == "top_n" and plan.agg is None:
+        raise ValueError("top_n queries need an agg (count/sum/avg/max/min)")
     if plan.distinct and not (
         plan.metric == "count" or (plan.metric == "top_n" and plan.agg == "count")
     ):
         raise ValueError("distinct only makes sense with count")
     if plan.metric in _AGG and plan.column == "*":
         raise ValueError(f"metric {plan.metric!r} needs a column, not '*'")
+    # SUM/AVG over a text column builds fine but PostgreSQL rejects it
+    # ("function sum(text) does not exist") — a live Gemini plan did
+    # exactly this for "best customer by revenue" (SUM(name)).
+    agg = plan.agg if plan.metric == "top_n" else plan.metric
+    if agg in {"sum", "avg"}:
+        bare = plan.column.split(".")[-1]
+        if bare not in _NUMERIC_COLUMNS:
+            raise ValueError(
+                f"cannot {agg} text column {plan.column!r} — use a numeric "
+                "column (total_amount, amount, id)"
+            )
     _check_column(plan, plan.column, "column")
     for f in plan.filters:
         _check_column(plan, f.field, "filter field")
@@ -198,7 +218,14 @@ def build_sql(plan: QueryPlan) -> tuple[str, list]:
 
     if plan.group_by:
         sql += f" GROUP BY {plan.group_by}"
-    if plan.order_by:
+    if plan.metric == "top_n":
+        # Rank groups by the aggregated value. ORDER BY the raw column
+        # (e.g. total_amount) is invalid in PostgreSQL here — the column
+        # is neither grouped nor aggregated — and SQLite silently
+        # accepts it, so the eval never caught it. The eval's own plans
+        # order by the "value" alias, and so must the builder.
+        sql += f" ORDER BY value {'DESC' if plan.order_desc else 'ASC'}"
+    elif plan.order_by:
         sql += f" ORDER BY {plan.order_by} {'DESC' if plan.order_desc else 'ASC'}"
     elif plan.group_by:
         sql += " ORDER BY value DESC"
