@@ -172,3 +172,38 @@ def test_main_loop_unknown_question_does_not_crash(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Traceback" not in out
     assert "How many new customers signed up last month?" in out
+
+
+def test_ask_llm_error_prints_message_not_traceback(capsys):
+    # REGRESSION: a live Gemini error (503 "high demand") crashed the
+    # CLI with a raw traceback. ask() must print one clean line and
+    # return 1 instead.
+    from clarifysql import LLMError
+
+    class FailingLLM(FakeLLMClient):
+        def plan(self, question):
+            raise LLMError(
+                "Gemini API error (503) with model gemini-3.6-flash: "
+                "This model is currently experiencing high demand."
+            )
+
+    code = cli.ask(
+        FailingLLM({}), None, "How many customers are from Lahore?", None
+    )
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "Traceback" not in out
+    assert "503" in out
+    assert "gemini-3.6-flash" in out
+
+
+def test_get_llm_name_includes_model(monkeypatch):
+    # The banner must show which model is in use, so a 503 can be
+    # traced to the right model without guessing.
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.6-flash")
+    _, name = cli.get_llm()
+    assert name == "Gemini (gemini-3.6-flash)"
+    monkeypatch.delenv("GEMINI_MODEL")
+    _, name = cli.get_llm()
+    assert name == "Gemini (gemini-3.8-flash)"

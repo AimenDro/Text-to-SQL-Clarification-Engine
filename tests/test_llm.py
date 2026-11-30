@@ -65,3 +65,28 @@ def test_gemini_empty_response_is_a_value_error(monkeypatch):
     )
     with pytest.raises(ValueError, match="empty response"):
         client.plan("How many customers are from Lahore?")
+
+
+def test_gemini_api_error_becomes_clean_llm_error():
+    # REGRESSION: a live 503 "high demand" crashed the CLI with a raw
+    # traceback. plan() must raise LLMError carrying the status code
+    # and the model name, not the raw google-genai exception.
+    from unittest.mock import MagicMock
+
+    from google.genai import errors as genai_errors
+
+    from clarifysql import LLMError
+
+    client = GeminiClient(api_key="dummy-key", model="gemini-3.6-flash")
+    client._client.models.generate_content = MagicMock(
+        side_effect=genai_errors.ServerError(
+            503,
+            {"error": {"code": 503, "message": "This model is currently experiencing high demand.", "status": "UNAVAILABLE"}},
+            None,
+        )
+    )
+    with pytest.raises(LLMError) as excinfo:
+        client.plan("How many customers are from Lahore?")
+    assert "503" in str(excinfo.value)
+    assert "gemini-3.6-flash" in str(excinfo.value)
+    assert "Traceback" not in str(excinfo.value)
