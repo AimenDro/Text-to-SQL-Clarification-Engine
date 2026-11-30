@@ -45,6 +45,7 @@ from clarifysql import (  # noqa: E402
     ClarificationNeeded,
     FakeLLMClient,
     GeminiClient,
+    LLMError,
     QueryPlan,
     apply_choice,
     build_and_validate,
@@ -172,7 +173,8 @@ def get_llm():
     """Gemini if a key is configured, otherwise the offline stub."""
     if os.environ.get("GEMINI_API_KEY"):
         try:
-            return GeminiClient(), "Gemini"
+            client = GeminiClient()
+            return client, f"Gemini ({client.model})"
         except RuntimeError as exc:
             print(f"warning: {exc}\nFalling back to the offline stub.")
     return build_stub(), "stub (offline)"
@@ -263,6 +265,9 @@ def ask(llm, database_url: str | None, question: str, choice: str | None) -> int
     except KeyError:
         _print_unknown_question(llm, question)
         return 1
+    except LLMError as exc:
+        print(f"\n{exc}")
+        return 1
     if plan is None and check is not None:
         print(f"\nThat question is ambiguous — {check.missing_info}.")
         print("What do you mean?")
@@ -328,6 +333,9 @@ def main() -> int:
         except KeyError:
             _print_unknown_question(llm, question)
             continue
+        except LLMError as exc:
+            print(f"\n{exc}\n")
+            continue
         if plan is None and check is not None:
             print(f"\nThat question is ambiguous — {check.missing_info}.")
             print("What do you mean?")
@@ -336,6 +344,9 @@ def main() -> int:
                 plan, _ = resolve_plan(llm, question, choice)
             except KeyError:
                 _print_unknown_question(llm, question)
+                continue
+            except LLMError as exc:
+                print(f"\n{exc}\n")
                 continue
         if plan is None:
             print("Sorry, I could not build a plan for that question.")
