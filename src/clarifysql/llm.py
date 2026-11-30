@@ -24,6 +24,8 @@ import json
 import os
 from typing import Protocol, Union
 
+from pydantic import ValidationError
+
 from .clarifier import ClarificationNeeded, normalise_question
 from .sqlgen import QueryPlan
 
@@ -136,7 +138,13 @@ class GeminiClient:
             "table: customers | orders | payments. "
             "metric: count | sum | avg | max | min | list | top_n. "
             "column: the column to aggregate or list ('*' only for list). "
-            "agg: count | sum | avg | max | min - used only when metric is top_n. "
+            "For revenue/sales questions the column is total_amount "
+            "(orders) or amount (payments) — never sum a text column "
+            "like name. "
+            "agg: count | sum | avg | max | min, or null — set it only "
+            "when metric is top_n, otherwise null. "
+            "order_by: a column name, or 'value' to rank top_n results "
+            "by the aggregated amount. "
             "distinct: true/false - COUNT(DISTINCT column), only with count. "
             "filters: list of {field, op, value}; op is one of "
             "=, !=, >, <, >=, <=, between, in, like. "
@@ -171,4 +179,10 @@ class GeminiClient:
             raise ValueError(f"LLM did not return JSON: {response.text!r}") from exc
         if data is None:
             raise ValueError("LLM returned an empty response")
-        return QueryPlan.model_validate(data)
+        try:
+            return QueryPlan.model_validate(data)
+        except ValidationError as exc:
+            # A live plan with agg: null used to crash the CLI with a
+            # raw ValidationError traceback. The contract is ValueError
+            # for any plan that is not valid — the CLI prints it cleanly.
+            raise ValueError(f"LLM returned an invalid plan: {exc}") from exc
