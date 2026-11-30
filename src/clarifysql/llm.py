@@ -45,6 +45,16 @@ _PLAN_KEYS = (
 )
 
 
+class LLMError(RuntimeError):
+    """The LLM call itself failed (network, overload, bad key).
+
+    Raised by GeminiClient.plan() instead of the raw google-genai
+    exception, so the CLI can print one clean line instead of a
+    traceback. A 503 "high demand" is temporary — retry later or
+    switch models via GEMINI_MODEL.
+    """
+
+
 class LLMClient(Protocol):
     def plan(self, question: str) -> Union[QueryPlan, ClarificationNeeded]:
         ...
@@ -110,6 +120,11 @@ class GeminiClient:
         self._client = genai.Client(api_key=key)
         self._model = model
 
+    @property
+    def model(self) -> str:
+        """The model id this client calls (shown in the CLI banner)."""
+        return self._model
+
     def plan(self, question: str) -> Union[QueryPlan, ClarificationNeeded]:
         from google.genai import types
 
@@ -132,11 +147,24 @@ class GeminiClient:
             "2026-10-01 to 2026-10-31.\n"
             f"Question: {question}"
         )
-        response = self._client.models.generate_content(
-            model=self._model,
-            contents=prompt,
-            config=types.GenerateContentConfig(response_mime_type="application/json"),
-        )
+        try:
+            response = self._client.models.generate_content(
+                model=self._model,
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json"),
+            )
+        except Exception as exc:  # noqa: BLE001 - surfaced as LLMError
+            # A live 503 "high demand" (or 401 bad key, or a dropped
+            # connection) used to crash the CLI with a raw traceback.
+            # Keep the status and the short message, drop the rest.
+            code = getattr(exc, "code", None)
+            message = getattr(exc, "message", None) or str(exc)
+            detail = f" ({code})" if code else ""
+            raise LLMError(
+                f"Gemini API error{detail} with model {self._model}: {message} "
+                "Try again in a few minutes, or set GEMINI_MODEL in .env to "
+                "another model (e.g. gemini-3.5-flash-lite)."
+            ) from exc
         try:
             data = json.loads(response.text) if response.text else None
         except (ValueError, AttributeError) as exc:
