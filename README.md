@@ -153,8 +153,23 @@ clarification OFF    12      8       0
 ```
 
 Clarification avoided 8 confidently wrong answers (12 → 20 correct out of 20).
-With a live Gemini model the numbers will differ — re-running the eval
-against Gemini and updating this table is the next step.
+
+### Live run (real Gemini + PostgreSQL, 2026-11-30)
+
+Four questions asked live on Windows against the real database — all four
+answers matched the seed data exactly:
+
+| Question | Answer |
+|---|---|
+| "Show me last month's best customer" (chose: Most revenue) | Bilal Ahmed — PKR 122,000 (Oct 2026, completed orders) |
+| "Who are the top 3 customers?" (chose: By number of orders) | 3 customers, 6 orders each |
+| "What is the total revenue from completed orders in October 2026?" | PKR 302,300 |
+| "How many new customers signed up last month?" | 6 |
+
+The live run also caught real bugs the offline eval could not: Google had
+retired the default model (404), the flagship model was overloaded (503),
+and Gemini once summed a text column and once returned `agg: null` —
+all fixed, see the commit history.
 
 ## Decisions
 
