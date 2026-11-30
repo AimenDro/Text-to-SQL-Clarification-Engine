@@ -89,7 +89,10 @@ class GeminiClient:
     ValueError instead of guessing.
     """
 
-    def __init__(self, api_key: str | None = None, model: str = "gemini-2.0-flash"):
+    def __init__(self, api_key: str | None = None, model: str | None = None):
+        # gemini-2.0-flash was retired by Google (404 on 2026-11-30); the
+        # default is now gemini-3.8-flash, overridable via GEMINI_MODEL.
+        model = model or os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
         key = api_key or os.environ.get("GEMINI_API_KEY")
         if not key:
             raise RuntimeError(
