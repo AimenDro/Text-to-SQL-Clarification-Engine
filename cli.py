@@ -268,6 +268,11 @@ def ask(llm, database_url: str | None, question: str, choice: str | None) -> int
     except LLMError as exc:
         print(f"\n{exc}")
         return 1
+    except ValueError as exc:
+        # A plan that fails validation (e.g. the LLM returned agg: null
+        # or summed a text column) is a clean failure, not a crash.
+        print(f"\nCould not build a plan: {exc}")
+        return 1
     if plan is None and check is not None:
         print(f"\nThat question is ambiguous — {check.missing_info}.")
         print("What do you mean?")
@@ -336,6 +341,9 @@ def main() -> int:
         except LLMError as exc:
             print(f"\n{exc}\n")
             continue
+        except ValueError as exc:
+            print(f"\nCould not build a plan: {exc}\n")
+            continue
         if plan is None and check is not None:
             print(f"\nThat question is ambiguous — {check.missing_info}.")
             print("What do you mean?")
@@ -347,6 +355,9 @@ def main() -> int:
                 continue
             except LLMError as exc:
                 print(f"\n{exc}\n")
+                continue
+            except ValueError as exc:
+                print(f"\nCould not build a plan: {exc}\n")
                 continue
         if plan is None:
             print("Sorry, I could not build a plan for that question.")
