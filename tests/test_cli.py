@@ -152,6 +152,11 @@ def test_ask_handles_clarification_needed_plan(capsys):
 
 
 def test_main_loop_unknown_question_does_not_crash(monkeypatch, capsys):
+    # This test exercises the offline stub path. cli.py loads .env at
+    # import, so on a machine with a real GEMINI_API_KEY the main loop
+    # would build a real GeminiClient and call the API instead — the
+    # test must not depend on the developer's .env.
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     # Type an unknown question at the interactive prompt, then EOF to quit.
     answers = iter(["How many penguins live here?"])
 
