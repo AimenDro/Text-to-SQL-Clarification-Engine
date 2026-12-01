@@ -17,6 +17,36 @@ def test_clear_question_resolves_to_plan():
     )
 
 
+def test_choice_on_clear_question_is_noted_not_silent(capsys):
+    # REGRESSION (backlog item 1): `--choice "Most revenue"` with a
+    # clear question was silently ignored — the user had no way to know
+    # their pick changed nothing. The plan must stay the same (the
+    # question already pins the metric down), but the CLI must say so.
+    stub = cli.build_stub()
+    question = "How many new customers signed up last month?"
+    plain_plan, _ = cli.resolve_plan(stub, question, None)
+    chosen_plan, check = cli.resolve_plan(stub, question, "Most revenue")
+    assert check is None
+    assert chosen_plan == plain_plan
+    out = capsys.readouterr().out
+    assert 'note: --choice "Most revenue" ignored' in out
+    assert "already clear" in out
+
+
+def test_ask_with_choice_on_clear_question_notes_it(capsys):
+    # End to end: one-shot --question + --choice on a clear question
+    # still answers (exit 0) and shows the note before the SQL.
+    stub = cli.build_stub()
+    code = cli.ask(
+        stub, None, "How many new customers signed up last month?",
+        "Most revenue",
+    )
+    assert code == 0
+    out = capsys.readouterr().out
+    assert 'note: --choice "Most revenue" ignored' in out
+    assert "SELECT COUNT(id)" in out
+
+
 def test_ambiguous_question_without_choice_needs_input():
     stub = cli.build_stub()
     plan, check = cli.resolve_plan(
