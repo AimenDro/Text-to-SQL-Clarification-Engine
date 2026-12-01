@@ -198,6 +198,14 @@ def resolve_plan(llm, question: str, choice: str | None):
     """
     check = detect_ambiguity(question)
     if not check.ambiguous:
+        if choice is not None:
+            # A --choice only means something when the question is
+            # ambiguous. Ignoring it silently made users think their
+            # pick had changed the answer, when the plan was identical.
+            print(
+                f'note: --choice "{choice}" ignored — the question is '
+                "already clear, so there is nothing to clarify."
+            )
         return llm.plan(question), None
     if choice is None:
         return None, check
