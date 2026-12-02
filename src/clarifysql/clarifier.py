@@ -124,10 +124,17 @@ AMBIGUOUS_PATTERNS: list[tuple[str, str, list[str]]] = [
         "what 'best-selling' means",
         ["Most orders", "Most revenue"],
     ),
+    # Bare "best" is the fallback for entities with no pattern above
+    # ("best payment method", "best city"). Its options must stay
+    # entity-neutral: "Most repeat visits" only makes sense for a
+    # customer, and "best customer" is already matched first.
+    # detect_ambiguity() restores the customer options when the
+    # question mentions customers without that exact phrase
+    # ("Which customer is the best?").
     (
         "best",
         "what 'best' means",
-        ["Most orders", "Most revenue", "Most repeat visits"],
+        ["Most orders", "Most revenue"],
     ),
 ]
 
@@ -168,6 +175,8 @@ def detect_ambiguity(question: str) -> ClarificationNeeded:
         )
     for pattern, missing_info, options in AMBIGUOUS_PATTERNS:
         if pattern in lowered:
+            if pattern == "best" and "customer" in lowered:
+                options = ["Most orders", "Most revenue", "Most repeat visits"]
             return ClarificationNeeded(
                 ambiguous=True, missing_info=missing_info, options=list(options)
             )
