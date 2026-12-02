@@ -116,6 +116,27 @@ def test_best_selling_gets_neutral_options():
     assert result.options == ["Most orders", "Most revenue"]
 
 
+def test_bare_best_gets_neutral_options_for_non_customers():
+    # REGRESSION: "What is our best payment method?" fell through to
+    # the generic "best" pattern and was offered "Most repeat visits"
+    # — a customer-only option. The same applied to any non-customer
+    # entity with no pattern of its own ("best city").
+    for question in (
+        "What is our best payment method?",
+        "Which city is best?",
+    ):
+        result = detect_ambiguity(question)
+        assert result.ambiguous, question
+        assert result.options == ["Most orders", "Most revenue"], question
+    # A customer question without the exact "best customer" phrase
+    # still gets all three customer interpretations:
+    result = detect_ambiguity("Which customer is the best?")
+    assert result.options == ["Most orders", "Most revenue", "Most repeat visits"]
+    # And "best month" keeps its own options, not the neutral pair:
+    result = detect_ambiguity("What was our best month?")
+    assert result.options == ["Highest revenue", "Most orders"]
+
+
 def test_apply_choice_records_the_interpretation():
     refined = apply_choice("Show me last month's best customer.", "Most revenue")
     assert "Most revenue" in refined
