@@ -84,6 +84,11 @@ def test_user_input_never_becomes_sql():
     "UPDATE orders SET total_amount = 0",
     "SELECT * FROM customers UNION SELECT * FROM orders",
     "SELECT * FROM customers -- comment",
+    # A real comment / second statement after a literal still rejects,
+    # and an unterminated literal is never guessed at.
+    "SELECT * FROM customers WHERE city = 'x' -- comment",
+    "SELECT * FROM customers WHERE city = 'x'; DROP TABLE customers",
+    "SELECT * FROM customers WHERE city = 'x",
     "SELECT * FROM users",
     "SELECT * FROM customers; SELECT * FROM orders",
     "DROP TABLE customers",
@@ -100,6 +105,13 @@ def test_validate_sql_rejects(bad_sql):
     "JOIN customers ON orders.customer_id = customers.id "
     "GROUP BY customers.name ORDER BY value DESC LIMIT 5",
     "SELECT * FROM orders;",
+    # REGRESSION: comment markers, semicolons and forbidden keywords
+    # inside a quoted value are data, not SQL — the gate used to
+    # false-positive on all of these.
+    "SELECT * FROM customers WHERE city = 'Lahore--North'",
+    "SELECT * FROM customers WHERE name = 'drop; delete /* x */'",
+    "SELECT * FROM customers WHERE name = 'O''Brien -- x'",
+    r"SELECT * FROM customers WHERE name = E'O\'Brien -- x'",
 ])
 def test_validate_sql_accepts(good_sql):
     assert validate_sql(good_sql)
