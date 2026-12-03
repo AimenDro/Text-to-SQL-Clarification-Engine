@@ -234,6 +234,46 @@ def build_sql(plan: QueryPlan) -> tuple[str, list]:
     return sql, params
 
 
+def _strip_string_literals(sql: str) -> Optional[str]:
+    """Replace single-quoted literals with ``''``, or None if unterminated.
+
+    The gate's checks (comments, ``;``, forbidden keywords) must look at
+    SQL code, not at data: ``WHERE city = 'Lahore--North'`` is a value,
+    not a comment. SQL escapes a quote inside a literal by doubling it
+    (``'O''Brien'``); PostgreSQL ``E'...'`` literals also allow
+    backslash escapes, so both forms are consumed correctly — anything
+    the scanner cannot close is rejected rather than guessed at.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(sql):
+        if sql[i] != "'":
+            out.append(sql[i])
+            i += 1
+            continue
+        # E'...' (backslash escapes) vs a plain '...' literal.
+        escape = (
+            i > 0
+            and sql[i - 1] in "Ee"
+            and (i == 1 or not (sql[i - 2].isalnum() or sql[i - 2] == "_"))
+        )
+        j = i + 1
+        while j < len(sql):
+            if escape and sql[j] == "\\":
+                j += 2
+            elif sql[j] == "'" and j + 1 < len(sql) and sql[j + 1] == "'":
+                j += 2  # doubled quote: still inside the literal
+            elif sql[j] == "'":
+                break
+            else:
+                j += 1
+        if j >= len(sql):
+            return None  # unterminated literal
+        out.append("''")
+        i = j + 1
+    return "".join(out)
+
+
 def validate_sql(sql: str) -> bool:
     """True only for a single SELECT over the known tables.
 
@@ -241,11 +281,16 @@ def validate_sql(sql: str) -> bool:
     comments, and every forbidden keyword (DROP, DELETE, ...). This is
     the second gate — `build_sql` should never produce such SQL, but
     anything coming from the LLM is checked again here before it runs.
+    String literals are stripped first, so comment markers, semicolons
+    or keywords inside a quoted value do not false-positive.
     """
     s = sql.strip()
     if not s or not re.match(r"(?i)^SELECT\b", s):
         return False
-    body = s[:-1].rstrip() if s.endswith(";") else s
+    stripped = _strip_string_literals(s)
+    if stripped is None:
+        return False
+    body = stripped[:-1].rstrip() if stripped.endswith(";") else stripped
     if ";" in body:
         return False
     if "--" in body or "/*" in body or "*/" in body:
