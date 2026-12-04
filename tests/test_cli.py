@@ -278,3 +278,31 @@ def test_main_loop_invalid_plan_keeps_going(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Traceback" not in out
     assert "Could not build a plan" in out
+
+
+def test_print_rows_empty_result_still_shows_header(capsys):
+    # REGRESSION (backlog item 5): an empty result printed only
+    # "(no rows)" with no column names, so the user could not tell
+    # which columns the query had returned.
+    cli.print_rows(["customer_id", "total"], [])
+    out = capsys.readouterr().out
+    lines = out.strip().splitlines()
+    assert lines[0] == "customer_id | total"
+    assert lines[1] == "------------+------"
+    assert lines[2] == "(no rows)"
+
+
+def test_print_rows_with_rows_unchanged(capsys):
+    cli.print_rows(["customer_id", "total"], [(2, "122000.00")])
+    out = capsys.readouterr().out
+    lines = [line.rstrip() for line in out.strip().splitlines()]
+    assert lines[0] == "customer_id | total"
+    assert lines[2] == "2" + " " * 10 + " | 122000.00"
+    assert "(no rows)" not in out
+
+
+def test_print_rows_no_columns(capsys):
+    # A statement with no result columns (cur.description is None)
+    # has no header to show.
+    cli.print_rows([], [])
+    assert capsys.readouterr().out.strip() == "(no rows)"
