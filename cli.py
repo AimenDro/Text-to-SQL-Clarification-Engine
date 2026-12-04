@@ -244,16 +244,13 @@ def _print_unknown_question(llm, question: str) -> None:
         print("Try rephrasing the question.")
 
 
-def run_sql(database_url: str, sql: str, params: list):
-    """Run one validated query and pretty-print the rows."""
-    import psycopg
+def print_rows(cols: list, rows: list) -> None:
+    """Pretty-print a result set, header first.
 
-    with psycopg.connect(database_url) as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            cols = [d[0] for d in cur.description] if cur.description else []
-            rows = cur.fetchall()
-    if not rows:
+    An empty result still shows the column names: "(no rows)" on its
+    own leaves the user guessing which columns the query returned.
+    """
+    if not cols:
         print("(no rows)")
         return
     widths = [len(c) for c in cols]
@@ -263,8 +260,23 @@ def run_sql(database_url: str, sql: str, params: list):
     header = " | ".join(c.ljust(widths[i]) for i, c in enumerate(cols))
     print(header)
     print("-+-".join("-" * w for w in widths))
+    if not rows:
+        print("(no rows)")
+        return
     for row in rows:
         print(" | ".join(str(v).ljust(widths[i]) for i, v in enumerate(row)))
+
+
+def run_sql(database_url: str, sql: str, params: list):
+    """Run one validated query and pretty-print the rows."""
+    import psycopg
+
+    with psycopg.connect(database_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, params)
+            cols = [d[0] for d in cur.description] if cur.description else []
+            rows = cur.fetchall()
+    print_rows(cols, rows)
 
 
 def ask(llm, database_url: str | None, question: str, choice: str | None) -> int:
